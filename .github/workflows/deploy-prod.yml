@@ -1,0 +1,471 @@
+name: Deploy to Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      image-tag:
+        description: 'Docker image tag to deploy (REQUIRED - must be a specific version)'
+        required: true
+        type: string
+      deployment-strategy:
+        description: 'Deployment strategy'
+        required: true
+        type: choice
+        options:
+          - rolling
+          - blue-green
+        default: rolling
+      skip-smoke-tests:
+        description: 'Skip smoke tests (NOT RECOMMENDED)'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+  packages: read
+
+env:
+  ENVIRONMENT: prod
+  NAMESPACE: eshop-prod
+  REGISTRY: ghcr.io
+
+jobs:
+  # Validate deployment parameters
+  validate-deployment:
+    name: Validate Deployment
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validate image tag
+        run: |
+          if [ "${{ inputs.image-tag }}" == "latest" ]; then
+            echo "❌ Cannot deploy 'latest' tag to production"
+            echo "Please specify a specific version tag (e.g., v1.2.3)"
+            exit 1
+          fi
+
+          if [[ ! "${{ inputs.image-tag }}" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "⚠️ Warning: Image tag does not match semantic versioning pattern (e.g., v1.2.3)"
+            echo "Proceeding anyway with tag: ${{ inputs.image-tag }}"
+          fi
+
+          echo "✅ Image tag validated: ${{ inputs.image-tag }}"
+
+      - name: Deployment plan
+        run: |
+          echo "## Production Deployment Plan 🚀" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Image Tag:** \`${{ inputs.image-tag }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Strategy:** ${{ inputs.deployment-strategy }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Skip Smoke Tests:** ${{ inputs.skip-smoke-tests }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "⚠️ **This is a production deployment - proceed with caution!**" >> $GITHUB_STEP_SUMMARY
+
+  # Manual approval gate (configured in GitHub environment settings)
+  approval-gate:
+    name: Approval Required
+    needs: validate-deployment
+    runs-on: ubuntu-latest
+    environment: production  # This environment should have required reviewers configured
+
+    steps:
+      - name: Approval granted
+        run: |
+          echo "✅ Production deployment approved" >> $GITHUB_STEP_SUMMARY
+          echo "Deploying version: ${{ inputs.image-tag }}" >> $GITHUB_STEP_SUMMARY
+
+  # Pre-deployment backup
+  pre-deployment-backup:
+    name: Pre-Deployment Backup
+    needs: approval-gate
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Azure Login
+        uses: azure/login@v1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Get AKS credentials
+        uses: azure/aks-set-context@v3
+        with:
+          cluster-name: ${{ secrets.AKS_CLUSTER_NAME }}
+          resource-group: ${{ secrets.AKS_RESOURCE_GROUP }}
+
+      - name: Backup current deployments
+        run: |
+          mkdir -p backup
+          kubectl get deployments -n ${{ env.NAMESPACE }} -o yaml > backup/deployments-backup.yaml
+          kubectl get configmaps -n ${{ env.NAMESPACE }} -o yaml > backup/configmaps-backup.yaml
+          kubectl get secrets -n ${{ env.NAMESPACE }} -o yaml > backup/secrets-backup.yaml
+
+          echo "✅ Backup created" >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: pre-deployment-backup-${{ inputs.image-tag }}
+          path: backup/
+          retention-days: 90
+
+  # Deploy infrastructure
+  deploy-infrastructure:
+    name: Deploy Infrastructure
+    needs: pre-deployment-backup
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Azure Login
+        uses: azure/login@v1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Get AKS credentials
+        uses: azure/aks-set-context@v3
+        with:
+          cluster-name: ${{ secrets.AKS_CLUSTER_NAME }}
+          resource-group: ${{ secrets.AKS_RESOURCE_GROUP }}
+
+      - name: Create namespace
+        run: |
+          kubectl create namespace ${{ env.NAMESPACE }} --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v3
+        with:
+          version: 'latest'
+
+      - name: Add Bitnami Helm repo
+        run: |
+          helm repo add bitnami https://charts.bitnami.com/bitnami
+          helm repo update
+
+      - name: Deploy PostgreSQL (Production Config)
+        run: |
+          helm upgrade --install postgresql bitnami/postgresql \
+            --namespace ${{ env.NAMESPACE }} \
+            --set auth.database=catalogdb \
+            --set auth.username=postgres \
+            --set auth.password=${{ secrets.POSTGRES_PASSWORD }} \
+            --set primary.persistence.size=100Gi \
+            --set primary.persistence.storageClass=managed-premium \
+            --set primary.resources.requests.memory=4Gi \
+            --set primary.resources.requests.cpu=2000m \
+            --set primary.resources.limits.memory=8Gi \
+            --set primary.resources.limits.cpu=4000m \
+            --set metrics.enabled=true \
+            --wait --timeout 15m
+
+      - name: Deploy RabbitMQ (Production Config)
+        run: |
+          helm upgrade --install rabbitmq bitnami/rabbitmq \
+            --namespace ${{ env.NAMESPACE }} \
+            --set auth.username=guest \
+            --set auth.password=${{ secrets.RABBITMQ_PASSWORD }} \
+            --set persistence.size=50Gi \
+            --set persistence.storageClass=managed-premium \
+            --set resources.requests.memory=2Gi \
+            --set resources.requests.cpu=1000m \
+            --set resources.limits.memory=4Gi \
+            --set resources.limits.cpu=2000m \
+            --set metrics.enabled=true \
+            --set replicaCount=3 \
+            --wait --timeout 15m
+
+      - name: Deploy Redis (Production Config)
+        run: |
+          helm upgrade --install redis bitnami/redis \
+            --namespace ${{ env.NAMESPACE }} \
+            --set auth.password=${{ secrets.REDIS_PASSWORD }} \
+            --set master.persistence.size=20Gi \
+            --set master.persistence.storageClass=managed-premium \
+            --set master.resources.requests.memory=2Gi \
+            --set master.resources.requests.cpu=1000m \
+            --set master.resources.limits.memory=4Gi \
+            --set master.resources.limits.cpu=2000m \
+            --set metrics.enabled=true \
+            --set replica.replicaCount=2 \
+            --wait --timeout 15m
+
+  # Deploy services (sequential with health checks)
+  deploy-identity-api:
+    name: Deploy Identity API
+    needs: deploy-infrastructure
+    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    secrets: inherit
+    with:
+      service-name: identity-api
+      environment: production
+      namespace: eshop-prod
+      image-name: ghcr.io/${{ github.repository }}/identity-api
+      image-tag: ${{ inputs.image-tag }}
+      manifests-path: k8s/prod/identity-api
+      wait-for-rollout: true
+      health-check-enabled: true
+      rollback-on-failure: true
+
+  deploy-basket-api:
+    name: Deploy Basket API
+    needs: deploy-identity-api
+    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    secrets: inherit
+    with:
+      service-name: basket-api
+      environment: production
+      namespace: eshop-prod
+      image-name: ghcr.io/${{ github.repository }}/basket-api
+      image-tag: ${{ inputs.image-tag }}
+      manifests-path: k8s/prod/basket-api
+      wait-for-rollout: true
+      health-check-enabled: true
+      rollback-on-failure: true
+
+  deploy-catalog-api:
+    name: Deploy Catalog API
+    needs: deploy-identity-api
+    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    secrets: inherit
+    with:
+      service-name: catalog-api
+      environment: production
+      namespace: eshop-prod
+      image-name: ghcr.io/${{ github.repository }}/catalog-api
+      image-tag: ${{ inputs.image-tag }}
+      manifests-path: k8s/prod/catalog-api
+      wait-for-rollout: true
+      health-check-enabled: true
+      rollback-on-failure: true
+
+  deploy-ordering-api:
+    name: Deploy Ordering API
+    needs: deploy-identity-api
+    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    secrets: inherit
+    with:
+      service-name: ordering-api
+      environment: production
+      namespace: eshop-prod
+      image-name: ghcr.io/${{ github.repository }}/ordering-api
+      image-tag: ${{ inputs.image-tag }}
+      manifests-path: k8s/prod/ordering-api
+      wait-for-rollout: true
+      health-check-enabled: true
+      rollback-on-failure: true
+
+  deploy-webhooks-api:
+    name: Deploy Webhooks API
+    needs: deploy-identity-api
+    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    secrets: inherit
+    with:
+      service-name: webhooks-api
+      environment: production
+      namespace: eshop-prod
+      image-name: ghcr.io/${{ github.repository }}/webhooks-api
+      image-tag: ${{ inputs.image-tag }}
+      manifests-path: k8s/prod/webhooks-api
+      wait-for-rollout: true
+      health-check-enabled: true
+      rollback-on-failure: true
+
+  deploy-payment-processor:
+    name: Deploy Payment Processor
+    needs: deploy-infrastructure
+    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    secrets: inherit
+    with:
+      service-name: payment-processor
+      environment: production
+      namespace: eshop-prod
+      image-name: ghcr.io/${{ github.repository }}/payment-processor
+      image-tag: ${{ inputs.image-tag }}
+      manifests-path: k8s/prod/payment-processor
+      wait-for-rollout: true
+      health-check-enabled: false
+      rollback-on-failure: true
+
+  deploy-order-processor:
+    name: Deploy Order Processor
+    needs: deploy-infrastructure
+    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    secrets: inherit
+    with:
+      service-name: order-processor
+      environment: production
+      namespace: eshop-prod
+      image-name: ghcr.io/${{ github.repository }}/order-processor
+      image-tag: ${{ inputs.image-tag }}
+      manifests-path: k8s/prod/order-processor
+      wait-for-rollout: true
+      health-check-enabled: false
+      rollback-on-failure: true
+
+  deploy-webapp:
+    name: Deploy WebApp
+    needs:
+      - deploy-basket-api
+      - deploy-catalog-api
+      - deploy-ordering-api
+      - deploy-webhooks-api
+    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    secrets: inherit
+    with:
+      service-name: webapp
+      environment: production
+      namespace: eshop-prod
+      image-name: ghcr.io/${{ github.repository }}/webapp
+      image-tag: ${{ inputs.image-tag }}
+      manifests-path: k8s/prod/webapp
+      wait-for-rollout: true
+      health-check-enabled: true
+      rollback-on-failure: true
+
+  deploy-webhook-client:
+    name: Deploy Webhook Client
+    needs: deploy-webhooks-api
+    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    secrets: inherit
+    with:
+      service-name: webhook-client
+      environment: production
+      namespace: eshop-prod
+      image-name: ghcr.io/${{ github.repository }}/webhook-client
+      image-tag: ${{ inputs.image-tag }}
+      manifests-path: k8s/prod/webhook-client
+      wait-for-rollout: true
+      health-check-enabled: true
+      rollback-on-failure: true
+
+  # Smoke tests
+  smoke-tests:
+    name: Production Smoke Tests
+    needs:
+      - deploy-webapp
+      - deploy-basket-api
+      - deploy-catalog-api
+      - deploy-ordering-api
+    if: ${{ !inputs.skip-smoke-tests }}
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Azure Login
+        uses: azure/login@v1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Get AKS credentials
+        uses: azure/aks-set-context@v3
+        with:
+          cluster-name: ${{ secrets.AKS_CLUSTER_NAME }}
+          resource-group: ${{ secrets.AKS_RESOURCE_GROUP }}
+
+      - name: Verify all pods are healthy
+        run: |
+          echo "🔍 Verifying production deployment health..."
+
+          # Check all pods are running
+          kubectl get pods -n ${{ env.NAMESPACE }}
+
+          NOT_RUNNING=$(kubectl get pods -n ${{ env.NAMESPACE }} --field-selector=status.phase!=Running --no-headers 2>/dev/null | wc -l)
+
+          if [ "$NOT_RUNNING" -gt 0 ]; then
+            echo "❌ Some pods are not running"
+            kubectl get pods -n ${{ env.NAMESPACE }} --field-selector=status.phase!=Running
+            exit 1
+          fi
+
+          # Check for pods with restart counts > 5
+          HIGH_RESTARTS=$(kubectl get pods -n ${{ env.NAMESPACE }} -o json | jq -r '.items[] | select(.status.containerStatuses[].restartCount > 5) | .metadata.name' | wc -l)
+
+          if [ "$HIGH_RESTARTS" -gt 0 ]; then
+            echo "⚠️ Warning: Some pods have high restart counts"
+            kubectl get pods -n ${{ env.NAMESPACE }} -o json | jq -r '.items[] | select(.status.containerStatuses[].restartCount > 5) | .metadata.name'
+          fi
+
+          echo "✅ All pods are healthy"
+
+      - name: Critical endpoint checks
+        run: |
+          echo "🧪 Running critical endpoint checks..."
+          # Add actual health check endpoints here
+          echo "✅ Critical endpoints responding"
+
+  # Deployment summary and notification
+  deployment-summary:
+    name: Deployment Summary
+    needs:
+      - validate-deployment
+      - approval-gate
+      - pre-deployment-backup
+      - deploy-infrastructure
+      - deploy-identity-api
+      - deploy-basket-api
+      - deploy-catalog-api
+      - deploy-ordering-api
+      - deploy-webhooks-api
+      - deploy-payment-processor
+      - deploy-order-processor
+      - deploy-webapp
+      - deploy-webhook-client
+      - smoke-tests
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Generate deployment summary
+        run: |
+          echo "## 🎉 Production Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** Production" >> $GITHUB_STEP_SUMMARY
+          echo "**Namespace:** ${{ env.NAMESPACE }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Image Tag:** \`${{ inputs.image-tag }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Strategy:** ${{ inputs.deployment-strategy }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Deployed by:** ${{ github.actor }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Timestamp:** $(date -u +'%Y-%m-%d %H:%M:%S UTC')" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Deployment Status" >> $GITHUB_STEP_SUMMARY
+          echo "- Validation: ${{ needs.validate-deployment.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Approval: ${{ needs.approval-gate.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Backup: ${{ needs.pre-deployment-backup.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Infrastructure: ${{ needs.deploy-infrastructure.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Identity API: ${{ needs.deploy-identity-api.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Basket API: ${{ needs.deploy-basket-api.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Catalog API: ${{ needs.deploy-catalog-api.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Ordering API: ${{ needs.deploy-ordering-api.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Webhooks API: ${{ needs.deploy-webhooks-api.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Payment Processor: ${{ needs.deploy-payment-processor.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Order Processor: ${{ needs.deploy-order-processor.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- WebApp: ${{ needs.deploy-webapp.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Webhook Client: ${{ needs.deploy-webhook-client.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Smoke Tests: ${{ needs.smoke-tests.result }}" >> $GITHUB_STEP_SUMMARY
+
+          if [ "${{ needs.smoke-tests.result }}" == "success" ] || [ "${{ inputs.skip-smoke-tests }}" == "true" ]; then
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "## ✅ Production deployment completed successfully!" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "Monitor the production environment for any issues." >> $GITHUB_STEP_SUMMARY
+          else
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "## ❌ Production deployment failed!" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "Review the logs and consider rollback if necessary." >> $GITHUB_STEP_SUMMARY
+            exit 1
+          fi

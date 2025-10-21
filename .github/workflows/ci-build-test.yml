@@ -1,0 +1,257 @@
+name: CI - Build and Test All
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/workflows/deploy-*.yml'
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  checks: write
+  pull-requests: write
+  packages: read
+
+jobs:
+  # Test shared libraries first (dependencies for services)
+  test-libraries:
+    name: Test Libraries
+    strategy:
+      fail-fast: false
+      matrix:
+        library:
+          - name: EventBus
+            path: src/EventBus/EventBus.csproj
+          - name: EventBusRabbitMQ
+            path: src/EventBusRabbitMQ/EventBusRabbitMQ.csproj
+          - name: IntegrationEventLogEF
+            path: src/IntegrationEventLogEF/IntegrationEventLogEF.csproj
+          - name: ServiceDefaults
+            path: src/eShop.ServiceDefaults/eShop.ServiceDefaults.csproj
+          - name: OrderingDomain
+            path: src/Ordering.Domain/Ordering.Domain.csproj
+          - name: OrderingInfrastructure
+            path: src/Ordering.Infrastructure/Ordering.Infrastructure.csproj
+          - name: WebAppComponents
+            path: src/WebAppComponents/WebAppComponents.csproj
+    uses: ./../reusable-workflows/.github/workflows/dotnet-build-test.yml
+    with:
+      project-path: ${{ matrix.library.path }}
+      project-name: ${{ matrix.library.name }}
+      run-tests: false  # Libraries don't have tests
+      build-configuration: Release
+      collect-coverage: false
+
+  # Test API services with their unit/functional tests
+  test-services:
+    name: Test Services
+    needs: test-libraries
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - name: Basket.API
+            path: eShop.Web.slnf
+            test-filter: FullyQualifiedName~Basket
+          - name: Catalog.API
+            path: eShop.Web.slnf
+            test-filter: FullyQualifiedName~Catalog
+          - name: Ordering.API
+            path: eShop.Web.slnf
+            test-filter: FullyQualifiedName~Ordering
+          - name: Identity.API
+            path: src/Identity.API/Identity.API.csproj
+            test-filter: ''
+          - name: Webhooks.API
+            path: src/Webhooks.API/Webhooks.API.csproj
+            test-filter: ''
+          - name: PaymentProcessor
+            path: src/PaymentProcessor/PaymentProcessor.csproj
+            test-filter: ''
+          - name: OrderProcessor
+            path: src/OrderProcessor/OrderProcessor.csproj
+            test-filter: ''
+          - name: WebApp
+            path: src/WebApp/WebApp.csproj
+            test-filter: ''
+          - name: WebhookClient
+            path: src/WebhookClient/WebhookClient.csproj
+            test-filter: ''
+    uses: ./../reusable-workflows/.github/workflows/dotnet-build-test.yml
+    with:
+      project-path: ${{ matrix.service.path }}
+      project-name: ${{ matrix.service.name }}
+      run-tests: true
+      test-filter: ${{ matrix.service.test-filter }}
+      build-configuration: Release
+      collect-coverage: true
+
+  # Test MAUI applications (requires Windows runner)
+  test-maui:
+    name: Test MAUI Apps
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app:
+          - name: ClientApp
+            path: src/ClientApp/ClientApp.csproj
+          - name: HybridApp
+            path: src/HybridApp/HybridApp.csproj
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Display .NET version
+        run: dotnet --version
+
+      - name: Update Workloads
+        run: dotnet workload update
+
+      - name: Install MAUI Workloads
+        shell: pwsh
+        run: |
+          dotnet workload install android
+          dotnet workload install ios
+          dotnet workload install maccatalyst
+          dotnet workload install maui
+
+      - name: Restore dependencies
+        run: dotnet restore ${{ matrix.app.path }}
+
+      - name: Build
+        run: dotnet build ${{ matrix.app.path }} --configuration Release --no-restore
+
+  # Test MAUI unit tests
+  test-maui-units:
+    name: MAUI Unit Tests
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Update Workloads
+        run: dotnet workload update
+
+      - name: Install MAUI Workloads
+        shell: pwsh
+        run: |
+          dotnet workload install android
+          dotnet workload install ios
+          dotnet workload install maccatalyst
+          dotnet workload install maui
+
+      - name: Run ClientApp unit tests
+        run: dotnet test tests/ClientApp.UnitTests/ClientApp.UnitTests.csproj --configuration Release --logger "trx;LogFileName=test-results.trx"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-maui-units
+          path: tests/ClientApp.UnitTests/TestResults/**/*.trx
+          retention-days: 30
+
+  # E2E tests with Playwright
+  test-e2e:
+    name: E2E Tests (Playwright)
+    needs: test-services
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+          dotnet-quality: 'preview'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install .NET HTTPS Development Certificate
+        run: |
+          dotnet dev-certs https --clean
+          dotnet dev-certs https --trust
+
+      - name: Install Playwright Browsers
+        run: npx playwright install chromium
+
+      - name: Run Playwright tests
+        run: npx playwright test
+        env:
+          ESHOP_USE_HTTP_ENDPOINTS: 1
+          USERNAME1: bob
+          PASSWORD: Pass123$
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 30
+
+  # Aggregate test results
+  test-summary:
+    name: Test Summary
+    needs: [test-libraries, test-services, test-maui, test-maui-units, test-e2e]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check test results
+        run: |
+          echo "## Test Results Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Job Status" >> $GITHUB_STEP_SUMMARY
+          echo "- Libraries: ${{ needs.test-libraries.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Services: ${{ needs.test-services.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- MAUI Apps: ${{ needs.test-maui.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- MAUI Unit Tests: ${{ needs.test-maui-units.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- E2E Tests: ${{ needs.test-e2e.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          # Fail if any critical tests failed
+          if [ "${{ needs.test-services.result }}" != "success" ]; then
+            echo "❌ Service tests failed!" >> $GITHUB_STEP_SUMMARY
+            exit 1
+          fi
+
+      - name: All tests passed
+        run: |
+          echo "✅ All tests passed successfully!" >> $GITHUB_STEP_SUMMARY

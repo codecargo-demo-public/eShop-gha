@@ -1,0 +1,221 @@
+name: Package Services
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      image-tag:
+        description: 'Docker image tag (default: SHA)'
+        required: false
+        type: string
+        default: ''
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  # Determine version/tag for images
+  determine-version:
+    name: Determine Version
+    runs-on: ubuntu-latest
+    outputs:
+      image-tag: ${{ steps.set-version.outputs.tag }}
+      short-sha: ${{ steps.set-version.outputs.short-sha }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Determine version
+        id: set-version
+        run: |
+          SHORT_SHA=$(echo ${{ github.sha }} | cut -c1-7)
+
+          if [ -n "${{ inputs.image-tag }}" ]; then
+            TAG="${{ inputs.image-tag }}"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG=${GITHUB_REF#refs/tags/v}
+          else
+            TAG="latest"
+          fi
+
+          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+          echo "short-sha=${SHORT_SHA}" >> $GITHUB_OUTPUT
+
+          echo "📦 Image Tag: ${TAG}"
+          echo "🔖 Short SHA: ${SHORT_SHA}"
+
+  # Package Basket.API
+  package-basket-api:
+    name: Package Basket.API
+    needs: determine-version
+    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    with:
+      service-name: basket-api
+      service-path: src/Basket.API
+      dockerfile-path: Dockerfile
+      push-on-pr: false
+
+  # Package Catalog.API
+  package-catalog-api:
+    name: Package Catalog.API
+    needs: determine-version
+    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    with:
+      service-name: catalog-api
+      service-path: src/Catalog.API
+      dockerfile-path: Dockerfile
+      push-on-pr: false
+
+  # Package Ordering.API
+  package-ordering-api:
+    name: Package Ordering.API
+    needs: determine-version
+    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    with:
+      service-name: ordering-api
+      service-path: src/Ordering.API
+      dockerfile-path: Dockerfile
+      push-on-pr: false
+
+  # Package Identity.API
+  package-identity-api:
+    name: Package Identity.API
+    needs: determine-version
+    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    with:
+      service-name: identity-api
+      service-path: src/Identity.API
+      dockerfile-path: Dockerfile
+      push-on-pr: false
+
+  # Package Webhooks.API
+  package-webhooks-api:
+    name: Package Webhooks.API
+    needs: determine-version
+    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    with:
+      service-name: webhooks-api
+      service-path: src/Webhooks.API
+      dockerfile-path: Dockerfile
+      push-on-pr: false
+
+  # Package Payment Processor
+  package-payment-processor:
+    name: Package Payment Processor
+    needs: determine-version
+    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    with:
+      service-name: payment-processor
+      service-path: src/PaymentProcessor
+      dockerfile-path: Dockerfile
+      push-on-pr: false
+
+  # Package Order Processor
+  package-order-processor:
+    name: Package Order Processor
+    needs: determine-version
+    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    with:
+      service-name: order-processor
+      service-path: src/OrderProcessor
+      dockerfile-path: Dockerfile
+      push-on-pr: false
+
+  # Package WebApp
+  package-webapp:
+    name: Package WebApp
+    needs: determine-version
+    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    with:
+      service-name: webapp
+      service-path: src/WebApp
+      dockerfile-path: Dockerfile
+      push-on-pr: false
+
+  # Package Webhook Client
+  package-webhook-client:
+    name: Package Webhook Client
+    needs: determine-version
+    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    with:
+      service-name: webhook-client
+      service-path: src/WebhookClient
+      dockerfile-path: Dockerfile
+      push-on-pr: false
+
+  # Summary job
+  package-summary:
+    name: Package Summary
+    needs:
+      - determine-version
+      - package-basket-api
+      - package-catalog-api
+      - package-ordering-api
+      - package-identity-api
+      - package-webhooks-api
+      - package-payment-processor
+      - package-order-processor
+      - package-webapp
+      - package-webhook-client
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Generate summary
+        run: |
+          echo "## Package Summary 📦" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Version/Tag:** \`${{ needs.determine-version.outputs.image-tag }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**SHA:** \`${{ needs.determine-version.outputs.short-sha }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry:** \`${{ env.REGISTRY }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Service Status" >> $GITHUB_STEP_SUMMARY
+          echo "- Basket.API: ${{ needs.package-basket-api.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Catalog.API: ${{ needs.package-catalog-api.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Ordering.API: ${{ needs.package-ordering-api.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Identity.API: ${{ needs.package-identity-api.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Webhooks.API: ${{ needs.package-webhooks-api.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Payment Processor: ${{ needs.package-payment-processor.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Order Processor: ${{ needs.package-order-processor.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- WebApp: ${{ needs.package-webapp.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Webhook Client: ${{ needs.package-webhook-client.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          # Check if all succeeded
+          if [ "${{ needs.package-basket-api.result }}" == "success" ] && \
+             [ "${{ needs.package-catalog-api.result }}" == "success" ] && \
+             [ "${{ needs.package-ordering-api.result }}" == "success" ] && \
+             [ "${{ needs.package-identity-api.result }}" == "success" ] && \
+             [ "${{ needs.package-webhooks-api.result }}" == "success" ] && \
+             [ "${{ needs.package-payment-processor.result }}" == "success" ] && \
+             [ "${{ needs.package-order-processor.result }}" == "success" ] && \
+             [ "${{ needs.package-webapp.result }}" == "success" ] && \
+             [ "${{ needs.package-webhook-client.result }}" == "success" ]; then
+            echo "✅ All services packaged successfully!" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ Some services failed to package" >> $GITHUB_STEP_SUMMARY
+            exit 1
+          fi
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Pull Images" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+          REPO_LOWER=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          echo "docker pull ${{ env.REGISTRY }}/${REPO_LOWER}/basket-api:${{ needs.determine-version.outputs.image-tag }}" >> $GITHUB_STEP_SUMMARY
+          echo "docker pull ${{ env.REGISTRY }}/${REPO_LOWER}/catalog-api:${{ needs.determine-version.outputs.image-tag }}" >> $GITHUB_STEP_SUMMARY
+          echo "docker pull ${{ env.REGISTRY }}/${REPO_LOWER}/ordering-api:${{ needs.determine-version.outputs.image-tag }}" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY

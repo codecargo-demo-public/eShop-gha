@@ -1,0 +1,244 @@
+name: CI - Code Quality
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  security-events: write
+  checks: write
+
+jobs:
+  # Code coverage aggregation
+  code-coverage:
+    name: Code Coverage
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore dependencies
+        run: dotnet restore eShop.Web.slnf
+
+      - name: Build
+        run: dotnet build eShop.Web.slnf --configuration Release --no-restore
+
+      - name: Run tests with coverage
+        run: |
+          dotnet test eShop.Web.slnf \
+            --configuration Release \
+            --no-build \
+            --collect:"XPlat Code Coverage" \
+            --results-directory ./TestResults \
+            --logger "trx;LogFileName=test-results.trx"
+
+      - name: Install ReportGenerator
+        run: dotnet tool install --global dotnet-reportgenerator-globaltool
+
+      - name: Generate coverage report
+        run: |
+          reportgenerator \
+            -reports:"./TestResults/**/coverage.cobertura.xml" \
+            -targetdir:"./CoverageReport" \
+            -reporttypes:"Html;Cobertura;MarkdownSummaryGithub" \
+            -filefilters:"-*.g.cs;-*.designer.cs"
+
+      - name: Add coverage comment to PR
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: |
+          if [ -f "./CoverageReport/SummaryGithub.md" ]; then
+            cat ./CoverageReport/SummaryGithub.md >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: ./CoverageReport/
+          retention-days: 30
+
+      - name: Check coverage threshold
+        run: |
+          # Extract line coverage percentage
+          if [ -f "./CoverageReport/Cobertura.xml" ]; then
+            COVERAGE=$(grep -oP 'line-rate="\K[0-9.]+' ./CoverageReport/Cobertura.xml | head -1)
+            COVERAGE_PERCENT=$(echo "$COVERAGE * 100" | bc)
+            THRESHOLD=70
+
+            echo "Coverage: ${COVERAGE_PERCENT}%"
+            echo "Threshold: ${THRESHOLD}%"
+
+            if (( $(echo "$COVERAGE_PERCENT < $THRESHOLD" | bc -l) )); then
+              echo "❌ Coverage ${COVERAGE_PERCENT}% is below threshold ${THRESHOLD}%"
+              exit 1
+            else
+              echo "✅ Coverage ${COVERAGE_PERCENT}% meets threshold ${THRESHOLD}%"
+            fi
+          fi
+
+  # Dependency scanning
+  dependency-scan:
+    name: Dependency Security Scan
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore dependencies
+        run: dotnet restore eShop.Web.slnf
+
+      - name: Run dependency vulnerability scan
+        run: |
+          dotnet list eShop.Web.slnf package --vulnerable --include-transitive 2>&1 | tee vulnerability-report.txt
+
+          if grep -q "has the following vulnerable packages" vulnerability-report.txt; then
+            echo "❌ Vulnerable dependencies found!"
+            cat vulnerability-report.txt >> $GITHUB_STEP_SUMMARY
+            exit 1
+          else
+            echo "✅ No vulnerable dependencies found" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: Upload vulnerability report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vulnerability-report
+          path: vulnerability-report.txt
+          retention-days: 30
+
+  # Code linting
+  code-lint:
+    name: Code Linting
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore dependencies
+        run: dotnet restore eShop.Web.slnf
+
+      - name: Run dotnet format
+        run: |
+          dotnet format eShop.Web.slnf --verify-no-changes --verbosity diagnostic
+
+      - name: Format check result
+        if: failure()
+        run: |
+          echo "❌ Code formatting issues detected. Run 'dotnet format' to fix." >> $GITHUB_STEP_SUMMARY
+
+  # Markdown linting
+  markdown-lint:
+    name: Markdown Lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Lint markdown files
+        uses: DavidAnson/markdownlint-cli2-action@v15
+        with:
+          globs: |
+            **/*.md
+            !**/node_modules/**
+            !**/TestResults/**
+            !**/bin/**
+            !**/obj/**
+
+  # Build performance analysis
+  build-performance:
+    name: Build Performance
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Measure build time
+        run: |
+          START_TIME=$(date +%s)
+
+          dotnet build eShop.Web.slnf --configuration Release
+
+          END_TIME=$(date +%s)
+          BUILD_TIME=$((END_TIME - START_TIME))
+
+          echo "## Build Performance 📊" >> $GITHUB_STEP_SUMMARY
+          echo "Build completed in: ${BUILD_TIME} seconds" >> $GITHUB_STEP_SUMMARY
+
+          # Fail if build takes too long (threshold: 300 seconds / 5 minutes)
+          if [ $BUILD_TIME -gt 300 ]; then
+            echo "❌ Build time exceeded threshold (300s)" >> $GITHUB_STEP_SUMMARY
+            exit 1
+          fi
+
+  # Quality summary
+  quality-summary:
+    name: Quality Gate Summary
+    needs: [code-coverage, dependency-scan, code-lint, markdown-lint, build-performance]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check quality gate
+        run: |
+          echo "## Code Quality Gate Results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Job Status" >> $GITHUB_STEP_SUMMARY
+          echo "- Code Coverage: ${{ needs.code-coverage.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Dependency Scan: ${{ needs.dependency-scan.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Code Lint: ${{ needs.code-lint.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Markdown Lint: ${{ needs.markdown-lint.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Build Performance: ${{ needs.build-performance.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          # Fail if any critical checks failed
+          if [ "${{ needs.dependency-scan.result }}" != "success" ]; then
+            echo "❌ Dependency scan failed - critical security issues detected!" >> $GITHUB_STEP_SUMMARY
+            exit 1
+          fi
+
+          if [ "${{ needs.code-lint.result }}" != "success" ]; then
+            echo "⚠️ Code linting failed - please fix formatting issues" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: Quality gate passed
+        if: success()
+        run: |
+          echo "✅ All quality gates passed!" >> $GITHUB_STEP_SUMMARY

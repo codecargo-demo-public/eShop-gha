@@ -1,0 +1,200 @@
+name: Publish Libraries
+
+on:
+  push:
+    tags:
+      - 'lib-v*.*.*'
+  workflow_dispatch:
+    inputs:
+      package-version:
+        description: 'Package version (e.g., 1.0.0 or auto)'
+        required: false
+        type: string
+        default: 'auto'
+      publish-all:
+        description: 'Publish all libraries'
+        required: false
+        type: boolean
+        default: true
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # Determine version
+  determine-version:
+    name: Determine Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.set-version.outputs.version }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine version
+        id: set-version
+        run: |
+          if [ -n "${{ inputs.package-version }}" ] && [ "${{ inputs.package-version }}" != "auto" ]; then
+            VERSION="${{ inputs.package-version }}"
+          elif [[ "${{ github.ref }}" == refs/tags/lib-v* ]]; then
+            VERSION=${GITHUB_REF#refs/tags/lib-v}
+          else
+            # Auto-generate from git
+            if git describe --tags --abbrev=0 2>/dev/null | grep -q "lib-v"; then
+              BASE_VERSION=$(git describe --tags --abbrev=0 | sed 's/^lib-v//')
+            else
+              BASE_VERSION="1.0.0"
+            fi
+            BUILD_NUMBER=$(git rev-list --count HEAD)
+            VERSION="${BASE_VERSION}.${BUILD_NUMBER}"
+          fi
+
+          echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          echo "📦 Package Version: ${VERSION}"
+
+  # Publish EventBus
+  publish-eventbus:
+    name: Publish EventBus
+    needs: determine-version
+    uses: ./../reusable-workflows/.github/workflows/dotnet-publish-nuget.yml
+    with:
+      project-path: src/EventBus/EventBus.csproj
+      package-name: eShop.EventBus
+      package-version: ${{ needs.determine-version.outputs.version }}
+      build-configuration: Release
+      include-symbols: true
+
+  # Publish EventBusRabbitMQ
+  publish-eventbus-rabbitmq:
+    name: Publish EventBusRabbitMQ
+    needs: [determine-version, publish-eventbus]
+    uses: ./../reusable-workflows/.github/workflows/dotnet-publish-nuget.yml
+    with:
+      project-path: src/EventBusRabbitMQ/EventBusRabbitMQ.csproj
+      package-name: eShop.EventBusRabbitMQ
+      package-version: ${{ needs.determine-version.outputs.version }}
+      build-configuration: Release
+      include-symbols: true
+
+  # Publish IntegrationEventLogEF
+  publish-integration-eventlog:
+    name: Publish IntegrationEventLogEF
+    needs: [determine-version, publish-eventbus]
+    uses: ./../reusable-workflows/.github/workflows/dotnet-publish-nuget.yml
+    with:
+      project-path: src/IntegrationEventLogEF/IntegrationEventLogEF.csproj
+      package-name: eShop.IntegrationEventLogEF
+      package-version: ${{ needs.determine-version.outputs.version }}
+      build-configuration: Release
+      include-symbols: true
+
+  # Publish ServiceDefaults
+  publish-service-defaults:
+    name: Publish ServiceDefaults
+    needs: determine-version
+    uses: ./../reusable-workflows/.github/workflows/dotnet-publish-nuget.yml
+    with:
+      project-path: src/eShop.ServiceDefaults/eShop.ServiceDefaults.csproj
+      package-name: eShop.ServiceDefaults
+      package-version: ${{ needs.determine-version.outputs.version }}
+      build-configuration: Release
+      include-symbols: true
+
+  # Publish WebAppComponents
+  publish-webapp-components:
+    name: Publish WebAppComponents
+    needs: determine-version
+    uses: ./../reusable-workflows/.github/workflows/dotnet-publish-nuget.yml
+    with:
+      project-path: src/WebAppComponents/WebAppComponents.csproj
+      package-name: eShop.WebAppComponents
+      package-version: ${{ needs.determine-version.outputs.version }}
+      build-configuration: Release
+      include-symbols: true
+
+  # Publish Ordering.Domain
+  publish-ordering-domain:
+    name: Publish Ordering.Domain
+    needs: determine-version
+    uses: ./../reusable-workflows/.github/workflows/dotnet-publish-nuget.yml
+    with:
+      project-path: src/Ordering.Domain/Ordering.Domain.csproj
+      package-name: eShop.Ordering.Domain
+      package-version: ${{ needs.determine-version.outputs.version }}
+      build-configuration: Release
+      include-symbols: true
+
+  # Publish Ordering.Infrastructure
+  publish-ordering-infrastructure:
+    name: Publish Ordering.Infrastructure
+    needs: [determine-version, publish-ordering-domain, publish-integration-eventlog]
+    uses: ./../reusable-workflows/.github/workflows/dotnet-publish-nuget.yml
+    with:
+      project-path: src/Ordering.Infrastructure/Ordering.Infrastructure.csproj
+      package-name: eShop.Ordering.Infrastructure
+      package-version: ${{ needs.determine-version.outputs.version }}
+      build-configuration: Release
+      include-symbols: true
+
+  # Summary
+  publish-summary:
+    name: Publish Summary
+    needs:
+      - determine-version
+      - publish-eventbus
+      - publish-eventbus-rabbitmq
+      - publish-integration-eventlog
+      - publish-service-defaults
+      - publish-webapp-components
+      - publish-ordering-domain
+      - publish-ordering-infrastructure
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Generate summary
+        run: |
+          echo "## NuGet Package Publish Summary 📦" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Version:** \`${{ needs.determine-version.outputs.version }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Registry:** GitHub Packages" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Package Status" >> $GITHUB_STEP_SUMMARY
+          echo "- EventBus: ${{ needs.publish-eventbus.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- EventBusRabbitMQ: ${{ needs.publish-eventbus-rabbitmq.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- IntegrationEventLogEF: ${{ needs.publish-integration-eventlog.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- ServiceDefaults: ${{ needs.publish-service-defaults.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- WebAppComponents: ${{ needs.publish-webapp-components.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Ordering.Domain: ${{ needs.publish-ordering-domain.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Ordering.Infrastructure: ${{ needs.publish-ordering-infrastructure.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          # Check if all succeeded
+          if [ "${{ needs.publish-eventbus.result }}" == "success" ] && \
+             [ "${{ needs.publish-eventbus-rabbitmq.result }}" == "success" ] && \
+             [ "${{ needs.publish-integration-eventlog.result }}" == "success" ] && \
+             [ "${{ needs.publish-service-defaults.result }}" == "success" ] && \
+             [ "${{ needs.publish-webapp-components.result }}" == "success" ] && \
+             [ "${{ needs.publish-ordering-domain.result }}" == "success" ] && \
+             [ "${{ needs.publish-ordering-infrastructure.result }}" == "success" ]; then
+            echo "✅ All packages published successfully!" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ Some packages failed to publish" >> $GITHUB_STEP_SUMMARY
+            exit 1
+          fi
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Install Packages" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+          REPO_OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "dotnet add package eShop.EventBus --version ${{ needs.determine-version.outputs.version }} --source https://nuget.pkg.github.com/${REPO_OWNER}/index.json" >> $GITHUB_STEP_SUMMARY
+          echo "dotnet add package eShop.ServiceDefaults --version ${{ needs.determine-version.outputs.version }} --source https://nuget.pkg.github.com/${REPO_OWNER}/index.json" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
