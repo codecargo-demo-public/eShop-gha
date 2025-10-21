@@ -48,7 +48,7 @@ jobs:
             path: src/Ordering.Infrastructure/Ordering.Infrastructure.csproj
           - name: WebAppComponents
             path: src/WebAppComponents/WebAppComponents.csproj
-    uses: ./../reusable-workflows/.github/workflows/dotnet-build-test.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-build-test.yml@main
     with:
       project-path: ${{ matrix.library.path }}
       project-name: ${{ matrix.library.name }}
@@ -91,7 +91,7 @@ jobs:
           - name: WebhookClient
             path: src/WebhookClient/WebhookClient.csproj
             test-filter: ''
-    uses: ./../reusable-workflows/.github/workflows/dotnet-build-test.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-build-test.yml@main
     with:
       project-path: ${{ matrix.service.path }}
       project-name: ${{ matrix.service.name }}

@@ -206,7 +206,7 @@ jobs:
   deploy-identity-api:
     name: Deploy Identity API
     needs: deploy-infrastructure
-    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/k8s-deploy.yml@main
     secrets: inherit
     with:
       service-name: identity-api
@@ -222,7 +222,7 @@ jobs:
   deploy-basket-api:
     name: Deploy Basket API
     needs: deploy-identity-api
-    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/k8s-deploy.yml@main
     secrets: inherit
     with:
       service-name: basket-api
@@ -238,7 +238,7 @@ jobs:
   deploy-catalog-api:
     name: Deploy Catalog API
     needs: deploy-identity-api
-    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/k8s-deploy.yml@main
     secrets: inherit
     with:
       service-name: catalog-api
@@ -254,7 +254,7 @@ jobs:
   deploy-ordering-api:
     name: Deploy Ordering API
     needs: deploy-identity-api
-    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/k8s-deploy.yml@main
     secrets: inherit
     with:
       service-name: ordering-api
@@ -270,7 +270,7 @@ jobs:
   deploy-webhooks-api:
     name: Deploy Webhooks API
     needs: deploy-identity-api
-    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/k8s-deploy.yml@main
     secrets: inherit
     with:
       service-name: webhooks-api
@@ -286,7 +286,7 @@ jobs:
   deploy-payment-processor:
     name: Deploy Payment Processor
     needs: deploy-infrastructure
-    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/k8s-deploy.yml@main
     secrets: inherit
     with:
       service-name: payment-processor
@@ -302,7 +302,7 @@ jobs:
   deploy-order-processor:
     name: Deploy Order Processor
     needs: deploy-infrastructure
-    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/k8s-deploy.yml@main
     secrets: inherit
     with:
       service-name: order-processor
@@ -322,7 +322,7 @@ jobs:
       - deploy-catalog-api
       - deploy-ordering-api
       - deploy-webhooks-api
-    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/k8s-deploy.yml@main
     secrets: inherit
     with:
       service-name: webapp
@@ -338,7 +338,7 @@ jobs:
   deploy-webhook-client:
     name: Deploy Webhook Client
     needs: deploy-webhooks-api
-    uses: ./../reusable-workflows/.github/workflows/k8s-deploy.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/k8s-deploy.yml@main
     secrets: inherit
     with:
       service-name: webhook-client

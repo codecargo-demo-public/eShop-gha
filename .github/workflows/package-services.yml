@@ -62,7 +62,7 @@ jobs:
   package-basket-api:
     name: Package Basket.API
     needs: determine-version
-    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/package-service.yml@main
     with:
       service-name: basket-api
       service-path: src/Basket.API
@@ -73,7 +73,7 @@ jobs:
   package-catalog-api:
     name: Package Catalog.API
     needs: determine-version
-    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/package-service.yml@main
     with:
       service-name: catalog-api
       service-path: src/Catalog.API
@@ -84,7 +84,7 @@ jobs:
   package-ordering-api:
     name: Package Ordering.API
     needs: determine-version
-    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/package-service.yml@main
     with:
       service-name: ordering-api
       service-path: src/Ordering.API
@@ -95,7 +95,7 @@ jobs:
   package-identity-api:
     name: Package Identity.API
     needs: determine-version
-    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/package-service.yml@main
     with:
       service-name: identity-api
       service-path: src/Identity.API
@@ -106,7 +106,7 @@ jobs:
   package-webhooks-api:
     name: Package Webhooks.API
     needs: determine-version
-    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/package-service.yml@main
     with:
       service-name: webhooks-api
       service-path: src/Webhooks.API
@@ -117,7 +117,7 @@ jobs:
   package-payment-processor:
     name: Package Payment Processor
     needs: determine-version
-    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/package-service.yml@main
     with:
       service-name: payment-processor
       service-path: src/PaymentProcessor
@@ -128,7 +128,7 @@ jobs:
   package-order-processor:
     name: Package Order Processor
     needs: determine-version
-    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/package-service.yml@main
     with:
       service-name: order-processor
       service-path: src/OrderProcessor
@@ -139,7 +139,7 @@ jobs:
   package-webapp:
     name: Package WebApp
     needs: determine-version
-    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/package-service.yml@main
     with:
       service-name: webapp
       service-path: src/WebApp
@@ -150,7 +150,7 @@ jobs:
   package-webhook-client:
     name: Package Webhook Client
     needs: determine-version
-    uses: ./../reusable-workflows/.github/workflows/package-service.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/package-service.yml@main
     with:
       service-name: webhook-client
       service-path: src/WebhookClient

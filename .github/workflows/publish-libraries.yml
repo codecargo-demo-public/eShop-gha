@@ -64,7 +64,7 @@ jobs:
   publish-eventbus:
     name: Publish EventBus
     needs: determine-version
-    uses: ./../reusable-workflows/.github/workflows/dotnet-publish-nuget.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-publish-nuget.yml@main
     with:
       project-path: src/EventBus/EventBus.csproj
       package-name: eShop.EventBus
@@ -76,7 +76,7 @@ jobs:
   publish-eventbus-rabbitmq:
     name: Publish EventBusRabbitMQ
     needs: [determine-version, publish-eventbus]
-    uses: ./../reusable-workflows/.github/workflows/dotnet-publish-nuget.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-publish-nuget.yml@main
     with:
       project-path: src/EventBusRabbitMQ/EventBusRabbitMQ.csproj
       package-name: eShop.EventBusRabbitMQ
@@ -88,7 +88,7 @@ jobs:
   publish-integration-eventlog:
     name: Publish IntegrationEventLogEF
     needs: [determine-version, publish-eventbus]
-    uses: ./../reusable-workflows/.github/workflows/dotnet-publish-nuget.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-publish-nuget.yml@main
     with:
       project-path: src/IntegrationEventLogEF/IntegrationEventLogEF.csproj
       package-name: eShop.IntegrationEventLogEF
@@ -100,7 +100,7 @@ jobs:
   publish-service-defaults:
     name: Publish ServiceDefaults
     needs: determine-version
-    uses: ./../reusable-workflows/.github/workflows/dotnet-publish-nuget.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-publish-nuget.yml@main
     with:
       project-path: src/eShop.ServiceDefaults/eShop.ServiceDefaults.csproj
       package-name: eShop.ServiceDefaults
@@ -112,7 +112,7 @@ jobs:
   publish-webapp-components:
     name: Publish WebAppComponents
     needs: determine-version
-    uses: ./../reusable-workflows/.github/workflows/dotnet-publish-nuget.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-publish-nuget.yml@main
     with:
       project-path: src/WebAppComponents/WebAppComponents.csproj
       package-name: eShop.WebAppComponents
@@ -124,7 +124,7 @@ jobs:
   publish-ordering-domain:
     name: Publish Ordering.Domain
     needs: determine-version
-    uses: ./../reusable-workflows/.github/workflows/dotnet-publish-nuget.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-publish-nuget.yml@main
     with:
       project-path: src/Ordering.Domain/Ordering.Domain.csproj
       package-name: eShop.Ordering.Domain
@@ -136,7 +136,7 @@ jobs:
   publish-ordering-infrastructure:
     name: Publish Ordering.Infrastructure
     needs: [determine-version, publish-ordering-domain, publish-integration-eventlog]
-    uses: ./../reusable-workflows/.github/workflows/dotnet-publish-nuget.yml
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-publish-nuget.yml@main
     with:
       project-path: src/Ordering.Infrastructure/Ordering.Infrastructure.csproj
       package-name: eShop.Ordering.Infrastructure
