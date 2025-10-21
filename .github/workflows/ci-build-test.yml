@@ -58,7 +58,7 @@ jobs:
 
   # Test API services with their unit/functional tests
   test-services:
-    name: Test Services
+    name: Test Services (with tests)
     needs: test-libraries
     strategy:
       fail-fast: false
@@ -73,24 +73,6 @@ jobs:
           - name: Ordering.API
             path: eShop.Web.slnf
             test-filter: FullyQualifiedName~Ordering
-          - name: Identity.API
-            path: src/Identity.API/Identity.API.csproj
-            test-filter: ''
-          - name: Webhooks.API
-            path: src/Webhooks.API/Webhooks.API.csproj
-            test-filter: ''
-          - name: PaymentProcessor
-            path: src/PaymentProcessor/PaymentProcessor.csproj
-            test-filter: ''
-          - name: OrderProcessor
-            path: src/OrderProcessor/OrderProcessor.csproj
-            test-filter: ''
-          - name: WebApp
-            path: src/WebApp/WebApp.csproj
-            test-filter: ''
-          - name: WebhookClient
-            path: src/WebhookClient/WebhookClient.csproj
-            test-filter: ''
     uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-build-test.yml@main
     with:
       project-path: ${{ matrix.service.path }}
@@ -99,6 +81,34 @@ jobs:
       test-filter: ${{ matrix.service.test-filter }}
       build-configuration: Release
       collect-coverage: true
+
+  # Build services without tests (just compile, no test execution)
+  build-services:
+    name: Build Services (no tests)
+    needs: test-libraries
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - name: Identity.API
+            path: src/Identity.API/Identity.API.csproj
+          - name: Webhooks.API
+            path: src/Webhooks.API/Webhooks.API.csproj
+          - name: PaymentProcessor
+            path: src/PaymentProcessor/PaymentProcessor.csproj
+          - name: OrderProcessor
+            path: src/OrderProcessor/OrderProcessor.csproj
+          - name: WebApp
+            path: src/WebApp/WebApp.csproj
+          - name: WebhookClient
+            path: src/WebhookClient/WebhookClient.csproj
+    uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-build-test.yml@main
+    with:
+      project-path: ${{ matrix.service.path }}
+      project-name: ${{ matrix.service.name }}
+      run-tests: false
+      build-configuration: Release
+      collect-coverage: false
 
   # Test MAUI applications (requires Windows runner)
   test-maui:
@@ -181,7 +191,7 @@ jobs:
   # E2E tests with Playwright
   test-e2e:
     name: E2E Tests (Playwright)
-    needs: test-services
+    needs: [test-services, build-services]
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -229,7 +239,7 @@ jobs:
   # Aggregate test results
   test-summary:
     name: Test Summary
-    needs: [test-libraries, test-services, test-maui, test-maui-units, test-e2e]
+    needs: [test-libraries, test-services, build-services, test-maui, test-maui-units, test-e2e]
     if: always()
     runs-on: ubuntu-latest
 
@@ -240,15 +250,16 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Job Status" >> $GITHUB_STEP_SUMMARY
           echo "- Libraries: ${{ needs.test-libraries.result }}" >> $GITHUB_STEP_SUMMARY
-          echo "- Services: ${{ needs.test-services.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Services (with tests): ${{ needs.test-services.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Services (build only): ${{ needs.build-services.result }}" >> $GITHUB_STEP_SUMMARY
           echo "- MAUI Apps: ${{ needs.test-maui.result }}" >> $GITHUB_STEP_SUMMARY
           echo "- MAUI Unit Tests: ${{ needs.test-maui-units.result }}" >> $GITHUB_STEP_SUMMARY
           echo "- E2E Tests: ${{ needs.test-e2e.result }}" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           # Fail if any critical tests failed
-          if [ "${{ needs.test-services.result }}" != "success" ]; then
-            echo "❌ Service tests failed!" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ needs.test-services.result }}" != "success" ] || [ "${{ needs.build-services.result }}" != "success" ]; then
+            echo "❌ Service tests or builds failed!" >> $GITHUB_STEP_SUMMARY
             exit 1
           fi
 
