@@ -11,6 +11,11 @@ on:
         required: false
         type: string
         default: 'auto'
+      version-suffix:
+        description: 'Version suffix for prerelease (e.g., preview, rc) - default: preview for .NET 10 RC'
+        required: false
+        type: string
+        default: 'preview'
       publish-all:
         description: 'Publish all libraries'
         required: false
@@ -32,6 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.set-version.outputs.version }}
+      version-suffix: ${{ steps.set-version.outputs.version-suffix }}
 
     steps:
       - name: Checkout code
@@ -57,8 +63,18 @@ jobs:
             VERSION="${BASE_VERSION}.${BUILD_NUMBER}"
           fi
 
+          # Determine version suffix
+          # For .NET 10 RC, use 'preview' by default unless specified
+          if [ -n "${{ inputs.version-suffix }}" ]; then
+            VERSION_SUFFIX="${{ inputs.version-suffix }}"
+          else
+            # Default to 'preview' for .NET 10 RC dependencies
+            VERSION_SUFFIX="preview"
+          fi
+
           echo "version=${VERSION}" >> $GITHUB_OUTPUT
-          echo "📦 Package Version: ${VERSION}"
+          echo "version-suffix=${VERSION_SUFFIX}" >> $GITHUB_OUTPUT
+          echo "📦 Package Version: ${VERSION}-${VERSION_SUFFIX}"
 
   # Publish EventBus
   publish-eventbus:
@@ -69,6 +85,7 @@ jobs:
       project-path: src/EventBus/EventBus.csproj
       package-name: eShop.EventBus
       package-version: ${{ needs.determine-version.outputs.version }}
+      version-suffix: ${{ needs.determine-version.outputs.version-suffix }}
       build-configuration: Release
       include-symbols: true
 
@@ -81,6 +98,7 @@ jobs:
       project-path: src/EventBusRabbitMQ/EventBusRabbitMQ.csproj
       package-name: eShop.EventBusRabbitMQ
       package-version: ${{ needs.determine-version.outputs.version }}
+      version-suffix: ${{ needs.determine-version.outputs.version-suffix }}
       build-configuration: Release
       include-symbols: true
 
@@ -93,6 +111,7 @@ jobs:
       project-path: src/IntegrationEventLogEF/IntegrationEventLogEF.csproj
       package-name: eShop.IntegrationEventLogEF
       package-version: ${{ needs.determine-version.outputs.version }}
+      version-suffix: ${{ needs.determine-version.outputs.version-suffix }}
       build-configuration: Release
       include-symbols: true
 
@@ -105,6 +124,7 @@ jobs:
       project-path: src/eShop.ServiceDefaults/eShop.ServiceDefaults.csproj
       package-name: eShop.ServiceDefaults
       package-version: ${{ needs.determine-version.outputs.version }}
+      version-suffix: ${{ needs.determine-version.outputs.version-suffix }}
       build-configuration: Release
       include-symbols: true
 
@@ -117,6 +137,7 @@ jobs:
       project-path: src/WebAppComponents/WebAppComponents.csproj
       package-name: eShop.WebAppComponents
       package-version: ${{ needs.determine-version.outputs.version }}
+      version-suffix: ${{ needs.determine-version.outputs.version-suffix }}
       build-configuration: Release
       include-symbols: true
 
@@ -129,6 +150,7 @@ jobs:
       project-path: src/Ordering.Domain/Ordering.Domain.csproj
       package-name: eShop.Ordering.Domain
       package-version: ${{ needs.determine-version.outputs.version }}
+      version-suffix: ${{ needs.determine-version.outputs.version-suffix }}
       build-configuration: Release
       include-symbols: true
 
@@ -141,6 +163,7 @@ jobs:
       project-path: src/Ordering.Infrastructure/Ordering.Infrastructure.csproj
       package-name: eShop.Ordering.Infrastructure
       package-version: ${{ needs.determine-version.outputs.version }}
+      version-suffix: ${{ needs.determine-version.outputs.version-suffix }}
       build-configuration: Release
       include-symbols: true
 
@@ -164,7 +187,7 @@ jobs:
         run: |
           echo "## NuGet Package Publish Summary 📦" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Version:** \`${{ needs.determine-version.outputs.version }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Version:** \`${{ needs.determine-version.outputs.version }}-${{ needs.determine-version.outputs.version-suffix }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Registry:** GitHub Packages" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Package Status" >> $GITHUB_STEP_SUMMARY
@@ -195,6 +218,7 @@ jobs:
           echo "### Install Packages" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
           REPO_OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          echo "dotnet add package eShop.EventBus --version ${{ needs.determine-version.outputs.version }} --source https://nuget.pkg.github.com/${REPO_OWNER}/index.json" >> $GITHUB_STEP_SUMMARY
-          echo "dotnet add package eShop.ServiceDefaults --version ${{ needs.determine-version.outputs.version }} --source https://nuget.pkg.github.com/${REPO_OWNER}/index.json" >> $GITHUB_STEP_SUMMARY
+          FULL_VERSION="${{ needs.determine-version.outputs.version }}-${{ needs.determine-version.outputs.version-suffix }}"
+          echo "dotnet add package eShop.EventBus --version ${FULL_VERSION} --source https://nuget.pkg.github.com/${REPO_OWNER}/index.json" >> $GITHUB_STEP_SUMMARY
+          echo "dotnet add package eShop.ServiceDefaults --version ${FULL_VERSION} --source https://nuget.pkg.github.com/${REPO_OWNER}/index.json" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
