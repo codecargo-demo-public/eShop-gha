@@ -83,7 +83,7 @@ jobs:
     uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-publish-nuget.yml@main
     with:
       project-path: src/EventBus/EventBus.csproj
-      package-name: eShop.EventBus
+      package-name: EventBus
       package-version: ${{ needs.determine-version.outputs.version }}
       version-suffix: ${{ needs.determine-version.outputs.version-suffix }}
       build-configuration: Release
@@ -96,7 +96,7 @@ jobs:
     uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-publish-nuget.yml@main
     with:
       project-path: src/EventBusRabbitMQ/EventBusRabbitMQ.csproj
-      package-name: eShop.EventBusRabbitMQ
+      package-name: EventBusRabbitMQ
       package-version: ${{ needs.determine-version.outputs.version }}
       version-suffix: ${{ needs.determine-version.outputs.version-suffix }}
       build-configuration: Release
@@ -109,7 +109,7 @@ jobs:
     uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-publish-nuget.yml@main
     with:
       project-path: src/IntegrationEventLogEF/IntegrationEventLogEF.csproj
-      package-name: eShop.IntegrationEventLogEF
+      package-name: IntegrationEventLogEF
       package-version: ${{ needs.determine-version.outputs.version }}
       version-suffix: ${{ needs.determine-version.outputs.version-suffix }}
       build-configuration: Release
@@ -135,7 +135,7 @@ jobs:
     uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-publish-nuget.yml@main
     with:
       project-path: src/WebAppComponents/WebAppComponents.csproj
-      package-name: eShop.WebAppComponents
+      package-name: WebAppComponents
       package-version: ${{ needs.determine-version.outputs.version }}
       version-suffix: ${{ needs.determine-version.outputs.version-suffix }}
       build-configuration: Release
@@ -148,7 +148,7 @@ jobs:
     uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-publish-nuget.yml@main
     with:
       project-path: src/Ordering.Domain/Ordering.Domain.csproj
-      package-name: eShop.Ordering.Domain
+      package-name: Ordering.Domain
       package-version: ${{ needs.determine-version.outputs.version }}
       version-suffix: ${{ needs.determine-version.outputs.version-suffix }}
       build-configuration: Release
@@ -161,7 +161,7 @@ jobs:
     uses: codecargo-demo-internal/reusable-workflows/.github/workflows/dotnet-publish-nuget.yml@main
     with:
       project-path: src/Ordering.Infrastructure/Ordering.Infrastructure.csproj
-      package-name: eShop.Ordering.Infrastructure
+      package-name: Ordering.Infrastructure
       package-version: ${{ needs.determine-version.outputs.version }}
       version-suffix: ${{ needs.determine-version.outputs.version-suffix }}
       build-configuration: Release
@@ -219,6 +219,7 @@ jobs:
           echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
           REPO_OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           FULL_VERSION="${{ needs.determine-version.outputs.version }}-${{ needs.determine-version.outputs.version-suffix }}"
-          echo "dotnet add package eShop.EventBus --version ${FULL_VERSION} --source https://nuget.pkg.github.com/${REPO_OWNER}/index.json" >> $GITHUB_STEP_SUMMARY
+          echo "dotnet add package EventBus --version ${FULL_VERSION} --source https://nuget.pkg.github.com/${REPO_OWNER}/index.json" >> $GITHUB_STEP_SUMMARY
           echo "dotnet add package eShop.ServiceDefaults --version ${FULL_VERSION} --source https://nuget.pkg.github.com/${REPO_OWNER}/index.json" >> $GITHUB_STEP_SUMMARY
+          echo "dotnet add package Ordering.Domain --version ${FULL_VERSION} --source https://nuget.pkg.github.com/${REPO_OWNER}/index.json" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
