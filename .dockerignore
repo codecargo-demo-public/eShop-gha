@@ -1,0 +1,37 @@
+# Git files
+.git
+.gitignore
+.gitattributes
+
+# Build outputs
+bin/
+obj/
+out/
+TestResults/
+
+# IDE files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Documentation
+**.md
+docs/
+
+# CI/CD
+.github/
+.azuredevops/
+
+# Tests
+tests/
+*Tests/
+e2e/
+playwright-report/
+node_modules/
+
+# Environment files
+.env
+.env.*
+*.log
